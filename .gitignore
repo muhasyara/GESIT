@@ -3,11 +3,20 @@
 .env.*
 !.env.example
 
+# Dependencies & Testing
+vendor/
+.phpunit.result.cache
+
+# Terraform state & credentials (penting!)
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/*.tfvars
+terraform/*key*.json
+
 # OS & Editor
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
-
-# Logs & temporary files
 *.log

@@ -5,3 +5,8 @@
 .env.*
 README.md
 docker-compose*.yml
+tests
+terraform
+scripts
+vendor
+composer.*

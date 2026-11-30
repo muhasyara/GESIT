@@ -1,7 +1,11 @@
-name: Build and Deploy GESIT to GCP
+name: GESIT CI/CD Pipeline (Test, Build & Deploy)
 
 on:
   push:
+    branches:
+      - dev
+      - main
+  pull_request:
     branches:
       - main
 
@@ -10,8 +14,59 @@ permissions:
   packages: write
 
 jobs:
+  ci-test:
+    name: Stage 1 - Lint, Unit Test & API Integration Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.3 & Composer
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mysqli
+          tools: composer
+
+      - name: Install PHPUnit
+        run: composer install --no-interaction --prefer-dist
+
+      - name: PHP Syntax Linting
+        run: find src/api -name "*.php" -exec php -l {} \;
+
+      - name: Run Unit Tests (PHPUnit)
+        run: ./vendor/bin/phpunit tests/Unit
+
+      - name: Start Temporary Docker Stack for Integration Test
+        run: |
+          cp .env.example .env
+          sed -i 's/APP_PORT=80/APP_PORT=8080/' .env
+          docker compose -f docker-compose.dev.yml up -d --build
+
+      - name: Wait for API & Database Readiness
+        run: |
+          for i in {1..30}; do
+            if curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/api/api_barang.php | grep -q "200"; then
+              echo "API siap!"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Timeout menunggu API siap"
+          docker compose -f docker-compose.dev.yml logs
+          exit 1
+
+      - name: Run API Integration Tests (PHPUnit)
+        run: ./vendor/bin/phpunit tests/Integration
+
+      - name: Teardown Temporary Docker Stack
+        if: always()
+        run: docker compose -f docker-compose.dev.yml down -v
+
   build-and-push:
-    name: Build Docker Images (Web & App)
+    name: Stage 2 - Build & Push Docker Images to GHCR
+    needs: ci-test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -45,29 +100,31 @@ jobs:
           tags: ghcr.io/${{ steps.prep.outputs.owner }}/gesit-app:latest
 
   deploy-to-gcp:
-    name: Deploy Containers to Compute Engine
+    name: Stage 3 - Deploy to GCP & Configure Daily Backup
     needs: build-and-push
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Copy docker-compose.yml and SQL schema to VM
+      - name: Copy compose, SQL schema, and backup script to VM
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.VM_HOST }}
           username: ${{ secrets.VM_USERNAME }}
           key: ${{ secrets.VM_SSH_KEY }}
-          source: "docker-compose.yml,database/db_inventaris.sql"
+          source: "docker-compose.yml,database/db_inventaris.sql,scripts/backup_db.sh"
           target: "~/gesit"
 
-      - name: Pull images and restart services on VM
+      - name: Pull images, restart services, and setup cronjob on VM
         uses: appleboy/ssh-action@v1.2.0
         env:
           OWNER_LOWER: ${{ github.repository_owner }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
           DOMAIN_NAME: ${{ secrets.DOMAIN_NAME }}
+          GCS_BUCKET_NAME: ${{ secrets.GCS_BUCKET_NAME }}
           DB_DATABASE: ${{ secrets.DB_DATABASE }}
           DB_USERNAME: ${{ secrets.DB_USERNAME }}
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
@@ -76,7 +133,7 @@ jobs:
           host: ${{ secrets.VM_HOST }}
           username: ${{ secrets.VM_USERNAME }}
           key: ${{ secrets.VM_SSH_KEY }}
-          envs: OWNER_LOWER,GHCR_TOKEN,GHCR_USER,DOMAIN_NAME,DB_DATABASE,DB_USERNAME,DB_PASSWORD,DB_ROOT_PASSWORD
+          envs: OWNER_LOWER,GHCR_TOKEN,GHCR_USER,DOMAIN_NAME,GCS_BUCKET_NAME,DB_DATABASE,DB_USERNAME,DB_PASSWORD,DB_ROOT_PASSWORD
           script: |
             cd ~/gesit
             OWNER_CLEAN=$(echo "$OWNER_LOWER" | tr '[:upper:]' '[:lower:]')
@@ -84,6 +141,7 @@ jobs:
             cat <<EOF > .env
             GITHUB_REPOSITORY_OWNER=${OWNER_CLEAN}
             DOMAIN_NAME=${DOMAIN_NAME}
+            GCS_BUCKET_NAME=${GCS_BUCKET_NAME}
             APP_ENV=production
             DB_HOST=db
             DB_PORT=3306
@@ -92,6 +150,12 @@ jobs:
             DB_PASSWORD=${DB_PASSWORD}
             DB_ROOT_PASSWORD=${DB_ROOT_PASSWORD}
             EOF
+
+            chmod +x ~/gesit/scripts/backup_db.sh
+
+            # Pasang cronjob backup database harian setiap jam 02:00 pagi
+            CRON_CMD="0 2 * * * /home/${USER}/gesit/scripts/backup_db.sh >> /home/${USER}/gesit/backup.log 2>&1"
+            (crontab -l 2>/dev/null | grep -v "backup_db.sh"; echo "$CRON_CMD") | crontab -
 
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
             docker compose pull
