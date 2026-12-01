@@ -10,5 +10,5 @@ output "gcs_bucket_name" {
 
 output "vm_service_account" {
   description = "Email Service Account yang terpasang pada VM"
-  value       = google_service_account.gesit_vm_sa.email
+  value       = "826188938968-compute@developer.gserviceaccount.com"
 }

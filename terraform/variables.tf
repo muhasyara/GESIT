@@ -10,9 +10,9 @@ variable "region" {
 }
 
 variable "zone" {
-  description = "Zone tempat gesit-vm berada (misal: asia-southeast2-a)"
+  description = "Zone tempat gesit-vm berada (misal: asia-southeast2-b)"
   type        = string
-  default     = "asia-southeast2-a"
+  default     = "asia-southeast2-b"
 }
 
 variable "vm_name" {

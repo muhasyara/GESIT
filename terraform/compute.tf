@@ -1,4 +1,3 @@
-cat << 'EOF' > ~/GESIT/terraform/compute.tf
 # 1. Static External IP
 resource "google_compute_address" "gesit_ip" {
   name         = var.static_ip_name
@@ -31,11 +30,10 @@ resource "google_compute_instance" "gesit_vm" {
   }
 
   service_account {
-    email  = google_service_account.gesit_vm_sa.email
+    email  = "826188938968-compute@developer.gserviceaccount.com"
     scopes = ["cloud-platform"]
   }
 
-  # Lindungi konfigurasi bawaan VM eksisting agar tidak pernah di-destroy/recreate
   lifecycle {
     ignore_changes = [
       boot_disk,
@@ -48,6 +46,3 @@ resource "google_compute_instance" "gesit_vm" {
     ]
   }
 }
-EOF
-
-sed -i 's/asia-southeast2-a/asia-southeast2-b/g' ~/GESIT/terraform/variables.tf

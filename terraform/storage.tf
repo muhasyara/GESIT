@@ -18,11 +18,11 @@ resource "google_storage_bucket" "gesit_storage" {
   }
 }
 
-# 2. Berikan izin kepada Service Account VM hanya pada bucket GESIT
+# 2. Berikan izin kepada Service Account bawaan VM hanya pada bucket GESIT
 resource "google_storage_bucket_iam_member" "vm_storage_admin" {
   bucket = google_storage_bucket.gesit_storage.name
   role   = "roles/storage.objectAdmin"
-  member = "serviceAccount:${google_service_account.gesit_vm_sa.email}"
+  member = "serviceAccount:826188938968-compute@developer.gserviceaccount.com"
 }
 
 # 3. Jadwal Snapshot Disk Otomatis Mingguan (Disaster Recovery)
