@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+#!/usr/bin/env bash
+set -euo pipefail
+export PATH="$PATH:/snap/bin:/usr/local/bin"
+
 cd ~/gesit
 
 # Muat variabel dari .env
