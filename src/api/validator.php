@@ -41,6 +41,6 @@ function cekHakAkses(string $role, string $method): bool {
         return $roleClean === 'admin';
     }
 
-    return in_array($roleClean, ['admin', 'karyawan'], true);
+    return in_array($roleClean, ['admin', 'karyawan'], true)
 }
 ?>
